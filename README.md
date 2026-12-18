@@ -50,6 +50,16 @@ Evaluation produces classification metrics (per-class precision, recall and F1),
 
 All paths and hyperparameters are in [`configuration/config.yaml`](configuration/config.yaml).
 
+### Methodology questions
+
+1. **What checks were used for data integrity?** The dataset notebook checks the stored array shapes, scans signals for NaNs, counts class labels, and hashes full signal arrays to check for exact duplicates. Its summary reports no missing values or duplicates for the inspected dataset. These are exploratory checks, not enforced by the training pipeline: simulation failures are written as NaNs, and the split/training scripts do not reject or repair them. No checksum or provenance validation is implemented.
+2. **How were duplicate simulations kept out of both train and test?** The split script shuffles row indices with seed 42 and assigns each row to exactly one of the 70/15/15 splits. The notebook's exact-signal duplicate check is not used by that script. There is no grouping by simulation conditions or deduplication before splitting, so the code does not guarantee that identical or related simulation instances cannot cross splits. The reported zero exact duplicates applies only to the dataset inspected in the notebook.
+3. **How were features constructed for the baseline?** The exploratory PCA and random-forest baseline flatten each raw 2001-by-6 signal into one 12,006-value vector. The random forest uses a stratified random 80/20 split. Wavelet and FFT transforms are visualized in the notebook but are not assembled into baseline features or fed to the CNN-LSTM.
+4. **How does the PyTorch pipeline preprocess and load data?** It calculates a mean and standard deviation per signal channel from training samples only, across their time steps. `UniversalFaultDataset` reads HDF5 samples lazily, converts signals and labels to float32/int64, and standardizes each channel using those statistics with a small epsilon in the denominator. The training `DataLoader` batches 64 samples and shuffles them; validation and test loaders do not shuffle.
+5. **What happens when gradients fail to improve for several batches?** No gradient-progress monitor or response is implemented: gradients are zeroed, backpropagated, and the optimizer is stepped on every training batch. There is no gradient clipping, learning-rate scheduler, or early stopping. Training runs for the configured 30 epochs, while the best checkpoint is selected by validation loss.
+6. **How do training, validation, and testing transition?** At each epoch, `model.train()` enables the training pass; afterward, `model.eval()` and `torch.no_grad()` run validation. The checkpoint is saved whenever epoch-average validation loss improves. After training, the separate evaluation script loads that best checkpoint and evaluates the test indices, which are not used in training or checkpoint selection.
+7. **What optimization strategy is used?** Adam updates the model with the configured learning rate of 0.001. The objective is cross-entropy for fault classification plus 0.01 times the mean-squared localization loss; localization loss is masked to faulted samples only.
+
 ---
 
 ## Results
